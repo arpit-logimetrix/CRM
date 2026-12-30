@@ -1,0 +1,9 @@
+node_modules
+.next
+prisma/*.db
+prisma/*.db-journal
+public/uploads/*
+!public/uploads/.gitkeep
+.env.local
+*.log
+next-env.d.ts

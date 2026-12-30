@@ -1,0 +1,25 @@
+# Deploy only logimetrix-crm/
+apps/
+docker/
+docs/
+qa-audit/
+tests/
+DashboardCRM_files/
+DashboardCRM.html
+CRM_Feature_List.pdf
+package-lock.json
+README.md
+Recording*.mp4
+
+# Node / Next.js / Env / DB artifacts
+node_modules/
+.next/
+out/
+.env
+.env*.local
+*.db
+*.db.bak
+*.db-journal
+*.log
+.DS_Store
+Thumbs.db

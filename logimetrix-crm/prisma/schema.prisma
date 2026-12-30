@@ -1,0 +1,894 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Module 16: Setup, Staff, Roles & Security ──────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  permissions String   @default("{}") // JSON map: { module: { view, create, edit, delete } }
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}
+
+model User {
+  id                   String    @id @default(cuid())
+  name                 String
+  email                String    @unique
+  passwordHash         String
+  phone                String?
+  jobTitle             String?
+  avatarUrl            String?
+  language             String    @default("en")
+  active               Boolean   @default(true)
+  isAdmin              Boolean   @default(false)
+  desktopNotifications Boolean   @default(false)
+  dashboardPrefs       String    @default("{}") // JSON: { order: [], hidden: [] }
+  roleId               String?
+  role                 Role?     @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  assignedLeads    Lead[]         @relation("LeadAssignee")
+  assignedTasks    Task[]         @relation("TaskAssignee")
+  taskFollowers    TaskFollower[]
+  taskComments     TaskComment[]
+  timers           Timesheet[]
+  todos            TodoItem[]
+  notifications    Notification[]
+  tickets          Ticket[]       @relation("TicketAssignee")
+  newsfeedPosts    NewsfeedPost[]
+  newsfeedLikes    NewsfeedLike[]
+  newsfeedComments NewsfeedComment[]
+  reminders        Reminder[]
+  events           CalendarEvent[]
+  expenses         Expense[]
+  projectMembers   ProjectMember[]
+  activityLogs     ActivityLog[]
+  aiPromptLogs     AiPromptLog[]
+  aiPendingActions AiPendingAction[]
+  attachments      Attachment[]
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  group     String   @default("general") // general | finance | gdpr | email | ai | system
+  updatedAt DateTime @updatedAt
+}
+
+model CustomField {
+  id         String   @id @default(cuid())
+  entityType String   // lead | customer | project | task | invoice | contract | ticket
+  name       String
+  label      String
+  fieldType  String   @default("text") // text | number | date | select | checkbox | hyperlink
+  options    String?  // JSON array for select
+  required   Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+}
+
+model CustomFieldValue {
+  id            String @id @default(cuid())
+  customFieldId String
+  entityType    String
+  entityId      String
+  value         String
+
+  @@unique([customFieldId, entityId])
+}
+
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  category  String   @default("general") // invoice | estimate | proposal | lead | ticket | general
+  subject   String
+  body      String
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+model TaxRate {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  rate      Float
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Currency {
+  id        String  @id @default(cuid())
+  code      String  @unique
+  symbol    String
+  name      String
+  rate      Float   @default(1)
+  isDefault Boolean @default(false)
+}
+
+model PaymentMode {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String?
+  active      Boolean @default(true)
+}
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail   String?
+  action      String   // create | update | delete | login | login_failed | export | ai_query
+  module      String
+  entityId    String?
+  description String
+  ipAddress   String?
+  metadata    String?  // JSON
+  createdAt   DateTime @default(now())
+}
+
+model CronJobLog {
+  id        String   @id @default(cuid())
+  jobName   String
+  status    String   @default("success") // success | failed
+  message   String?
+  ranAt     DateTime @default(now())
+}
+
+// ─── Module 2: Notifications, To-Dos & Tags ─────────────────────────────────
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model TodoItem {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  description String
+  finished    Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model RecentSearch {
+  id        String   @id @default(cuid())
+  userId    String
+  query     String
+  createdAt DateTime @default(now())
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  entityType   String   // lead | customer | proposal | estimate | invoice | credit_note | expense | task | ticket | newsfeed | media
+  entityId     String?
+  fileName     String
+  fileUrl      String
+  mimeType     String
+  sizeBytes    Int
+  externalLink Boolean  @default(false)
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+}
+
+model Reminder {
+  id          String    @id @default(cuid())
+  entityType  String    // lead | customer | invoice | estimate | proposal | expense | contract | task | ticket
+  entityId    String
+  description String
+  remindAt    DateTime
+  notified    Boolean   @default(false)
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+}
+
+model Note {
+  id         String   @id @default(cuid())
+  entityType String
+  entityId   String
+  content    String
+  authorName String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ─── Module 3: Customer Management ──────────────────────────────────────────
+
+model CustomerGroup {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String?
+  customers   Customer[]
+}
+
+model Customer {
+  id              String         @id @default(cuid())
+  company         String
+  vatNumber       String?
+  phone           String?
+  website         String?
+  currency        String         @default("INR")
+  active          Boolean        @default(true)
+  groupId         String?
+  group           CustomerGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  billingStreet   String?
+  billingCity     String?
+  billingState    String?
+  billingZip      String?
+  billingCountry  String?        @default("India")
+  shippingStreet  String?
+  shippingCity    String?
+  shippingState   String?
+  shippingZip     String?
+  shippingCountry String?        @default("India")
+  tags            String?        // comma-separated tags
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  contacts        Contact[]
+  convertedLeads  Lead[]
+  proposals       Proposal[]
+  estimates       Estimate[]
+  invoices        Invoice[]
+  creditNotes     CreditNote[]
+  subscriptions   Subscription[]
+  expenses        Expense[]
+  contracts       Contract[]
+  projects        Project[]
+  tickets         Ticket[]
+}
+
+model Contact {
+  id          String    @id @default(cuid())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  firstName   String
+  lastName    String
+  email       String    @unique
+  phone       String?
+  title       String?
+  isPrimary   Boolean   @default(false)
+  active      Boolean   @default(true)
+  gdprConsent Boolean   @default(false)
+  gdprDate    DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+// ─── Module 4: Lead Management ──────────────────────────────────────────────
+
+model LeadStatus {
+  id        String  @id @default(cuid())
+  name      String  @unique
+  color     String  @default("#525252")
+  sortOrder Int     @default(0)
+  isDefault Boolean @default(false)
+  leads     Lead[]
+}
+
+model LeadSource {
+  id    String @id @default(cuid())
+  name  String @unique
+  leads Lead[]
+}
+
+model Lead {
+  id                  String      @id @default(cuid())
+  name                String
+  title               String?
+  company             String?
+  email               String?     @unique
+  phone               String?
+  website             String?
+  address             String?
+  city                String?
+  state               String?
+  country             String?     @default("India")
+  value               Float       @default(0)
+  description         String?
+  tags                String?
+  statusId            String?
+  status              LeadStatus? @relation(fields: [statusId], references: [id], onDelete: SetNull)
+  sourceId            String?
+  source              LeadSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  assignedToId        String?
+  assignedTo          User?       @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  isLost              Boolean     @default(false)
+  isJunk              Boolean     @default(false)
+  isPublic            Boolean     @default(false)
+  gdprConsent         Boolean     @default(false)
+  gdprDate            DateTime?
+  convertedCustomerId String?
+  convertedCustomer   Customer?   @relation(fields: [convertedCustomerId], references: [id], onDelete: SetNull)
+  convertedAt         DateTime?
+  aiScore             Int?
+  aiSummary           String?
+  sortOrder           Int         @default(0)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+}
+
+model WebToLeadForm {
+  id          String   @id @default(cuid())
+  name        String
+  token       String   @unique
+  fields      String   @default("[\"name\",\"email\",\"phone\",\"company\",\"description\"]")
+  submitText  String   @default("Submit")
+  successMsg  String   @default("Thank you! We will contact you shortly.")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+// ─── Module 5: Sales & Billing ──────────────────────────────────────────────
+
+model Item {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  rate        Float    @default(0)
+  unit        String?  @default("unit")
+  taxRate     Float    @default(18)
+  taxName     String?  @default("GST 18%")
+  groupName   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Proposal {
+  id          String    @id @default(cuid())
+  number      String    @unique
+  subject     String
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  toName      String?
+  toEmail     String?
+  status      String    @default("Draft") // Draft | Sent | Open | Revised | Declined | Accepted
+  currency    String    @default("INR")
+  subtotal    Float     @default(0)
+  taxTotal    Float     @default(0)
+  discount    Float     @default(0)
+  total       Float     @default(0)
+  content     String?
+  itemsJson   String    @default("[]")
+  validUntil  DateTime?
+  isTemplate  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Estimate {
+  id          String    @id @default(cuid())
+  number      String    @unique
+  prefix      String    @default("EST-")
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status      String    @default("Draft") // Draft | Not Sent | Sent | Expired | Declined | Accepted
+  currency    String    @default("INR")
+  issueDate   DateTime  @default(now())
+  expiryDate  DateTime?
+  subtotal    Float     @default(0)
+  taxTotal    Float     @default(0)
+  discount    Float     @default(0)
+  total       Float     @default(0)
+  itemsJson   String    @default("[]")
+  notes       String?
+  terms       String?
+  scheduledAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Invoice {
+  id          String       @id @default(cuid())
+  number      String       @unique
+  prefix      String       @default("INV-")
+  customerId  String?
+  customer    Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status      String       @default("Unpaid") // Draft | Not Sent | Unpaid | Partially Paid | Overdue | Paid
+  currency    String       @default("INR")
+  issueDate   DateTime     @default(now())
+  dueDate     DateTime?
+  subtotal    Float        @default(0)
+  taxTotal    Float        @default(0)
+  discount    Float        @default(0)
+  total       Float        @default(0)
+  amountPaid  Float        @default(0)
+  itemsJson   String       @default("[]")
+  notes       String?
+  terms       String?
+  scheduledAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  payments    Payment[]
+  creditNotes CreditNote[]
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount      Float
+  paymentMode String   @default("Bank Transfer")
+  reference   String?
+  note        String?
+  paidAt      DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model CreditNote {
+  id              String    @id @default(cuid())
+  number          String    @unique
+  customerId      String?
+  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  invoiceId       String?
+  invoice         Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  status          String    @default("Open") // Open | Closed | Void
+  currency        String    @default("INR")
+  total           Float     @default(0)
+  remainingCredit Float     @default(0)
+  itemsJson       String    @default("[]")
+  reason          String?
+  issueDate       DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// ─── Module 6: Subscriptions ────────────────────────────────────────────────
+
+model Subscription {
+  id          String    @id @default(cuid())
+  name        String
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  planName    String
+  amount      Float     @default(0)
+  currency    String    @default("INR")
+  interval    String    @default("monthly") // weekly | monthly | quarterly | yearly
+  status      String    @default("Active") // Active | Paused | Cancelled | Incomplete | Future
+  nextBilling DateTime?
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// ─── Module 7: Expenses ─────────────────────────────────────────────────────
+
+model ExpenseCategory {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  description String?
+  expenses    Expense[]
+}
+
+model Expense {
+  id          String           @id @default(cuid())
+  name        String
+  amount      Float
+  currency    String           @default("INR")
+  taxRate     Float            @default(0)
+  expenseDate DateTime         @default(now())
+  paymentMode String?          @default("Bank Transfer")
+  billable    Boolean          @default(false)
+  note        String?
+  receiptUrl  String?
+  categoryId  String?
+  category    ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  customerId  String?
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  userId      String?
+  user        User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+// ─── Module 8: Contracts ────────────────────────────────────────────────────
+
+model ContractType {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  contracts Contract[]
+}
+
+model Contract {
+  id           String        @id @default(cuid())
+  subject      String
+  customerId   String?
+  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  typeId       String?
+  type         ContractType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  value        Float         @default(0)
+  currency     String        @default("INR")
+  startDate    DateTime      @default(now())
+  endDate      DateTime?
+  content      String?
+  status       String        @default("Active") // Draft | Active | Signed | Expired | Cancelled
+  isTemplate   Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+// ─── Module 9: Project Management ───────────────────────────────────────────
+
+model Project {
+  id          String          @id @default(cuid())
+  name        String
+  description String?
+  customerId  String?
+  customer    Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status      String          @default("In Progress") // Not Started | In Progress | On Hold | Cancelled | Finished
+  billingType String          @default("Fixed Rate") // Fixed Rate | Project Hours | Task Hours
+  budget      Float           @default(0)
+  progress    Int             @default(0)
+  startDate   DateTime        @default(now())
+  deadline    DateTime?
+  tags        String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  members     ProjectMember[]
+  milestones  Milestone[]
+  tasks       Task[]
+}
+
+model ProjectMember {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String  @default("Member")
+
+  @@unique([projectId, userId])
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  dueDate     DateTime?
+  sortOrder   Int       @default(0)
+  tasks       Task[]
+}
+
+// ─── Module 10: Tasks & Time Tracking ───────────────────────────────────────
+
+model Task {
+  id           String          @id @default(cuid())
+  title        String
+  description  String?
+  status       String          @default("Not Started") // Not Started | In Progress | Testing | Awaiting Feedback | Complete
+  priority     String          @default("Medium") // Low | Medium | High | Urgent
+  billable     Boolean         @default(false)
+  hourlyRate   Float           @default(0)
+  isPublic     Boolean         @default(false)
+  tags         String?
+  relationType String?         // project | lead | customer | invoice | contract | ticket
+  relationId   String?
+  projectId    String?
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestoneId  String?
+  milestone    Milestone?      @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  assignedTo   User?           @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  startDate    DateTime?
+  dueDate      DateTime?
+  sortOrder    Int             @default(0)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  checklists   TaskChecklist[]
+  comments     TaskComment[]
+  followers    TaskFollower[]
+  timesheets   Timesheet[]
+}
+
+model TaskChecklist {
+  id          String  @id @default(cuid())
+  taskId      String
+  task        Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  description String
+  completed   Boolean @default(false)
+  sortOrder   Int     @default(0)
+}
+
+model ChecklistTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  itemsJson   String   @default("[]") // JSON array of strings
+  createdAt   DateTime @default(now())
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TaskFollower {
+  id     String @id @default(cuid())
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+}
+
+model Timesheet {
+  id        String    @id @default(cuid())
+  taskId    String
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startTime DateTime  @default(now())
+  endTime   DateTime?
+  note      String?
+  createdAt DateTime  @default(now())
+}
+
+// ─── Module 11: Support / Helpdesk (Tickets) ────────────────────────────────
+
+model TicketDepartment {
+  id      String   @id @default(cuid())
+  name    String   @unique
+  email   String?
+  tickets Ticket[]
+}
+
+model TicketStatus {
+  id      String   @id @default(cuid())
+  name    String   @unique
+  color   String   @default("#525252")
+  tickets Ticket[]
+}
+
+model TicketPriority {
+  id      String   @id @default(cuid())
+  name    String   @unique
+  color   String   @default("#525252")
+  tickets Ticket[]
+}
+
+model TicketService {
+  id      String   @id @default(cuid())
+  name    String   @unique
+  tickets Ticket[]
+}
+
+model PredefinedReply {
+  id        String   @id @default(cuid())
+  title     String   @unique
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model SpamFilter {
+  id        String   @id @default(cuid())
+  type      String   // sender | subject | phrase
+  value     String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Ticket {
+  id           String            @id @default(cuid())
+  number       String            @unique
+  subject      String
+  message      String
+  customerId   String?
+  customer     Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  requester    String?
+  requesterEmail String?
+  departmentId String?
+  department   TicketDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  statusId     String?
+  status       TicketStatus?     @relation(fields: [statusId], references: [id], onDelete: SetNull)
+  priorityId   String?
+  priority     TicketPriority?   @relation(fields: [priorityId], references: [id], onDelete: SetNull)
+  serviceId    String?
+  service      TicketService?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  assignedTo   User?             @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  aiSummary    String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  replies      TicketReply[]
+}
+
+model TicketReply {
+  id         String   @id @default(cuid())
+  ticketId   String
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorName String
+  isStaff    Boolean  @default(true)
+  message    String
+  createdAt  DateTime @default(now())
+}
+
+model TicketPipeLog {
+  id        String   @id @default(cuid())
+  email     String
+  subject   String
+  status    String   // Imported | Blocked (Spam) | Error
+  message   String?
+  createdAt DateTime @default(now())
+}
+
+// ─── Module 12: Knowledge Base ──────────────────────────────────────────────
+
+model KBArticle {
+  id        String   @id @default(cuid())
+  title     String
+  slug      String   @unique
+  category  String   @default("General")
+  content   String
+  published Boolean  @default(true)
+  views     Int      @default(0)
+  helpful   Int      @default(0)
+  notHelpful Int     @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─── Module 13: Internal Collaboration (Newsfeed) ───────────────────────────
+
+model NewsfeedPost {
+  id          String            @id @default(cuid())
+  authorId    String
+  author      User              @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content     String
+  pinned      Boolean           @default(false)
+  attachments String            @default("[]") // JSON array of { name, url, mimeType, size } (max 10)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  likes       NewsfeedLike[]
+  comments    NewsfeedComment[]
+}
+
+model NewsfeedLike {
+  id     String       @id @default(cuid())
+  postId String
+  post   NewsfeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model NewsfeedComment {
+  id        String       @id @default(cuid())
+  postId    String
+  post      NewsfeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  likes     Int          @default(0)
+  createdAt DateTime     @default(now())
+}
+
+// ─── Module 14: Utilities (Calendar & Announcements) ────────────────────────
+
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  color       String    @default("#171717")
+  isPublic    Boolean   @default(true)
+  startAt     DateTime
+  endAt       DateTime?
+  reminderMin Int?      // advance reminder in minutes
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Announcement {
+  id         String   @id @default(cuid())
+  name       String
+  message    String
+  showToStaff Boolean @default(true)
+  showName   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+// ─── AI Enhancement Scope ───────────────────────────────────────────────────
+
+model AiPromptLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  feature    String   // ask_crm | lead_score | draft_sales | ticket_triage | notes_to_tasks | anomaly | brief
+  provider   String
+  model      String
+  prompt     String
+  response   String
+  status     String   @default("success") // success | unconfigured | error
+  durationMs Int      @default(0)
+  createdAt  DateTime @default(now())
+}
+
+model AiPendingAction {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actionType  String    // lead.create | lead.update | task.create | task.update | ticket.update | ticket.reply | customer.update | note.create | todo.create | todo.complete | reminder.create
+  entityType  String    // lead | task | ticket | customer | note | todo | reminder
+  entityId    String?
+  entityLabel String
+  entityHref  String?
+  summary     String
+  payloadJson String    // strictly validated server-stored JSON arguments
+  diffJson    String    // JSON array of { field, label, before, after }
+  status      String    @default("pending") // pending | applied | rejected | expired | failed
+  errorMsg    String?
+  expiresAt   DateTime
+  executedAt  DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+// ─── Phase 2: Field Sales Visit Tracking & Documentation (FV) ───────────────
+
+model FieldVisit {
+  id              String    @id @default(cuid())
+  salespersonId   String
+  salespersonName String?
+  entityType      String    @default("lead") // lead | customer
+  entityId        String?
+  entityName      String
+  location        String?
+  latitude        Float?
+  longitude       Float?
+  checkInAt       DateTime  @default(now())
+  checkOutAt      DateTime?
+  status          String    @default("Checked In") // Checked In | Completed | Cancelled
+  outcome         String?   // Interested | Follow-Up Needed | Closed Won | No Response | Not Interested
+  comments        String?
+  attachments     String    @default("[]") // JSON array of { name, url, mimeType, size, category }
+  followUpTaskId  String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// ─── Phase 2: WhatsApp Integration (WA) ─────────────────────────────────────
+
+model WhatsAppLog {
+  id          String   @id @default(cuid())
+  direction   String   @default("outbound") // inbound | outbound
+  type        String   // morning_digest | eod_summary | status_update | message_to_task | client_update | alert
+  recipient   String?
+  body        String
+  status      String   @default("unconfigured") // sent | unconfigured | failed | received
+  externalId  String?
+  errorMsg    String?
+  createdAt   DateTime @default(now())
+}
